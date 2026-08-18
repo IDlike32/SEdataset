@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YOLO 数据标注工具</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <!-- 顶部工具栏 -->
+  <header class="toolbar">
+    <div class="brand">YOLO 标注工具</div>
+    <div class="toolbar-group">
+      <label>数据集:</label>
+      <span id="datasetRootLabel" class="path-label" title="点击切换数据集根目录">…</span>
+      <button id="pickDatasetBtn" title="选择数据集根目录">📂 切换</button>
+    </div>
+    <div class="toolbar-group">
+      <label>当前 split:</label>
+      <select id="splitSelect">
+        <option value="train">train</option>
+        <option value="val">val</option>
+      </select>
+    </div>
+    <div class="toolbar-group">
+      <button id="prevBtn" title="上一张 (A/←)">◀ 上一张</button>
+      <button id="nextBtn" title="下一张 (D/→)">下一张 ▶</button>
+      <button id="saveBtn" class="primary" title="保存 (S)">💾 保存</button>
+    </div>
+    <div class="toolbar-group">
+      <button id="importBtn" title="从网页导入图片">🌐 导入图片</button>
+      <button id="manageClassBtn" title="管理类别">🏷️ 类别</button>
+      <button id="autoAnnotateBtn" class="primary" title="使用 .pt 模型自动标注">🤖 自动标注</button>
+    </div>
+    <div class="toolbar-group spacer"></div>
+    <div class="toolbar-group">
+      <button id="moveToValBtn" title="移动到验证集">→ val</button>
+      <button id="moveToTrainBtn" title="移动到训练集">→ train</button>
+      <button id="deleteImgBtn" class="danger" title="删除图片">🗑</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 左侧图片列表 -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <span id="imgCount">0 张图片</span>
+        <input type="text" id="searchInput" placeholder="搜索图片名...">
+      </div>
+      <ul id="imgList" class="img-list"></ul>
+    </aside>
+
+    <!-- 中间画布 -->
+    <section class="canvas-area" id="canvasArea">
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="canvas"></canvas>
+      </div>
+      <!-- 画布信息条 -->
+      <div class="status-bar">
+        <span id="fileNameLabel">未选择图片</span>
+        <span id="zoomLabel">缩放: 100%</span>
+        <span id="imgSizeLabel"></span>
+        <span id="boxCountLabel">0 个标注</span>
+        <span class="hint">滚轮缩放 | 拖拽移动 | 左键画框 | 右键删除框</span>
+      </div>
+    </section>
+
+    <!-- 右侧标注面板 -->
+    <aside class="panel" id="panel">
+      <div class="panel-section">
+        <h3>选择类别</h3>
+        <div id="classList" class="class-list"></div>
+      </div>
+      <div class="panel-section">
+        <h3>标注列表 (<span id="annoCount">0</span>)</h3>
+        <ul id="annoList" class="anno-list"></ul>
+      </div>
+      <div class="panel-section">
+        <h3>快捷键</h3>
+        <div class="hotkeys">
+          <div><kbd>A</kbd>/<kbd>←</kbd> 上一张</div>
+          <div><kbd>D</kbd>/<kbd>→</kbd> 下一张</div>
+          <div><kbd>S</kbd> 保存</div>
+          <div><kbd>Del</kbd> 删除选中框</div>
+          <div><kbd>Esc</kbd> 取消绘制</div>
+          <div><kbd>1-9</kbd> 切换类别</div>
+          <div><kbd>滚轮</kbd> 缩放</div>
+          <div><kbd>右键</kbd> 删除框</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 类别管理弹窗 -->
+  <div class="modal" id="classModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>类别管理</h3>
+        <button class="close-btn" data-close>✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="add-class-row">
+          <input type="text" id="newClassName" placeholder="新类别名称">
+          <button id="addClassBtn" class="primary">添加</button>
+        </div>
+        <ul id="manageClassList" class="manage-class-list"></ul>
+        <p class="warn">注意: 删除类别会重排所有类别 ID，已有标注的类别 ID 可能失效。</p>
+      </div>
+      <div class="modal-footer">
+        <button id="saveClassBtn" class="primary">保存类别</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导入图片弹窗 -->
+  <div class="modal" id="importModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>从网页导入图片</h3>
+        <button class="close-btn" data-close>✕</button>
+      </div>
+      <div class="modal-body">
+        <label>图片 URL（支持直链 jpg/png 等）</label>
+        <textarea id="importUrl" rows="3" placeholder="https://example.com/image.jpg"></textarea>
+        <label>保存到</label>
+        <select id="importSplit">
+          <option value="train">train</option>
+          <option value="val">val</option>
+        </select>
+        <label>文件名（可选，留空从 URL 推断）</label>
+        <input type="text" id="importName" placeholder="如 custom.jpg">
+      </div>
+      <div class="modal-footer">
+        <button id="doImportBtn" class="primary">下载并导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div id="toast" class="toast"></div>
+
+  <!-- 文件浏览器弹窗（用于选择数据集根目录 / 模型文件） -->
+  <div class="modal" id="browserModal">
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <h3 id="browserTitle">选择目录</h3>
+        <button class="close-btn" data-close>✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="browser-path-row">
+          <input type="text" id="browserPathInput" placeholder="输入路径回车跳转">
+          <button id="browserGoBtn">前往</button>
+          <button id="browserUpBtn">上级 ⬆</button>
+        </div>
+        <ul id="browserList" class="browser-list"></ul>
+      </div>
+      <div class="modal-footer">
+        <span id="browserSelected" class="browser-selected">未选择</span>
+        <span style="flex:1"></span>
+        <button id="browserCancelBtn">取消</button>
+        <button id="browserConfirmBtn" class="primary" disabled>确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自动标注弹窗 -->
+  <div class="modal" id="autoModal">
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <h3>🤖 自动标注</h3>
+        <button class="close-btn" data-close>✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-row">
+          <label>模型文件 (.pt)</label>
+          <div class="inline">
+            <input type="text" id="autoModelPath" placeholder="选择 .pt 模型文件" style="flex:1">
+            <button id="pickModelBtn">选择</button>
+            <button id="inspectModelBtn">读取类别</button>
+          </div>
+        </div>
+        <div class="field-row">
+          <label>目标 split</label>
+          <select id="autoSplit">
+            <option value="train">train</option>
+            <option value="val">val</option>
+          </select>
+          <label style="margin-left:12px">预测范围</label>
+          <select id="autoScope">
+            <option value="all">全部图片</option>
+            <option value="unlabeled">仅未标注</option>
+            <option value="current">仅当前图片</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <label>置信度阈值</label>
+          <input type="number" id="autoConf" value="0.25" step="0.05" min="0.05" max="0.95" style="width:80px">
+          <label style="margin-left:12px">IoU</label>
+          <input type="number" id="autoIou" value="0.45" step="0.05" min="0.05" max="0.95" style="width:80px">
+          <label style="margin-left:12px">imgsz</label>
+          <input type="number" id="autoImgsz" value="640" step="32" min="320" max="4096" style="width:90px">
+        </div>
+        <div class="field-row">
+          <label>类别 ID 映射（模型类别 → 数据集类别）</label>
+        </div>
+        <div id="idMappingList" class="id-mapping-list">
+          <div class="empty-hint">先选择模型并点击「读取类别」</div>
+        </div>
+        <div class="field-row">
+          <label>预测结果预览</label>
+          <span id="autoPreviewHint" style="color:#888;font-size:12px"></span>
+        </div>
+        <div id="autoResults" class="auto-results"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="autoRunBtn" class="primary">开始推理</button>
+        <span style="flex:1"></span>
+        <label style="font-size:12px;color:#aaa">
+          <input type="checkbox" id="autoOverwrite" checked> 覆盖已有标注
+        </label>
+        <button id="autoApplyBtn" class="primary" disabled>应用到当前</button>
+        <button id="autoApplyAllBtn" disabled>应用全部</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
